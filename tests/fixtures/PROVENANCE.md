@@ -196,3 +196,45 @@ Zähler `tests` / `failures` / `errors` / `skipped` als Attribute am
 - **Zähler:** tests=5, failures=3, errors=1, skipped=0 → `finding`, Grund mit
   «davon 3 durch Transportfehler … die uebrigen 1 sind inhaltlich»
 - **SHA-256:** `22e154bcd42c5de994c7a1d7767bbb37898f369e308c3e7849d725210a5b0be2`
+
+## `junit/nur_server.xml`
+
+- **Aufgezeichnet:** 2026-12-14, pytest 9.2.0, httpx 0.29.0, Python 3.13
+- **Lauf:** Wegwerf-Testdatei gegen einen lokalen `http.server`, der den
+  angefragten Pfad als Status zurückgibt: ein Test mit `raise_for_status()` auf
+  HTTP 500 (die Form des roten geplanten Laufs vom 13.12.2026, #99), eine
+  Fixture, die schon beim Setup auf HTTP 503 scheitert, und ein grüner Test.
+- **Beobachtet:** `message="httpx.HTTPStatusError: Server error '500 Internal
+  Server Error' for url '…'&#10;For more information check: …"` und für den
+  Setup-Fehler `message='failed on setup with "httpx.HTTPStatusError: Server
+  error '503 Service Unavailable' …"'`. Zenodo schrieb am 13.12. `'500
+  INTERNAL SERVER ERROR'` — die Zahl steht an derselben Stelle.
+- **Zähler:** tests=3, failures=1, errors=1, skipped=0 → `finding`, Grund mit
+  «alle 2 durch Serverfehler», `wiederholen=true`
+- **SHA-256:** `9f72dd6be0608e6f94c4a93bf922dc75c50b97af6704755b0a6f47a3ca2c4c9a`
+
+## `junit/server_und_client.xml`
+
+- **Aufgezeichnet:** 2026-12-14, pytest 9.2.0, httpx 0.29.0, Python 3.13
+- **Lauf:** dieselbe Anordnung, ein Test auf HTTP 500 und einer auf HTTP 404 —
+  die Gegenprobe, dass ein 4xx nicht als Ausfall zählt.
+- **Beobachtet:** `message="httpx.HTTPStatusError: Client error '404 Not Found'
+  for url '…'"` neben dem 500er
+- **Zähler:** tests=2, failures=2, errors=0, skipped=0 → `finding`, Grund mit
+  «davon 1 durch Serverfehler … die uebrigen 1 sind inhaltlich»,
+  `wiederholen=false`
+- **SHA-256:** `cdf4984f42ac67d7886c337c7c1f288ead61584b43847ec26bea7f186828192d`
+
+## `junit/ausfall_gemischt.xml`
+
+- **Aufgezeichnet:** 2026-12-14, pytest 9.2.0, httpx 0.29.0, Python 3.13
+- **Lauf:** dieselbe Anordnung, eine abgelehnte Verbindung (`127.0.0.1:9`) und
+  ein Test auf HTTP 502 — beide Klassen von Ausfall in einem Lauf, kein
+  inhaltlicher Rest.
+- **Beobachtet:** `message="httpx.ConnectError: [Errno 111] Connection
+  refused"` und `message="httpx.HTTPStatusError: Server error '502 Bad
+  Gateway' …"`
+- **Zähler:** tests=2, failures=2, errors=0, skipped=0 → `finding`, Grund mit
+  «alle 2: 1 durch Transportfehler … und 1 durch Serverfehler»,
+  `wiederholen=true`
+- **SHA-256:** `8e2e461b16311cf7642b5a5ec4cd68e63c8347a4e90b52b1d061384fd3b2a389`

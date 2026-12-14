@@ -1,0 +1,101 @@
+<?xml version="1.0" encoding="utf-8"?><testsuites name="pytest tests"><testsuite name="pytest" errors="1" failures="1" skipped="0" tests="3" time="0.638" timestamp="2026-12-14T08:14:55.964675+00:00" hostname="vm"><testcase classname="t.test_nur_server" name="test_serverfehler" time="0.067"><failure message="httpx.HTTPStatusError: Server error '500 Internal Server Error' for url 'http://127.0.0.1:45567/500'&#10;For more information check: https://developer.mozilla.org/en-US/docs/Web/HTTP/Status/500">quelle = 'http://127.0.0.1:45567'
+
+    def test_serverfehler(quelle):
+&gt;       httpx.get(f"{quelle}/500", trust_env=False, timeout=5).raise_for_status()
+
+t/test_nur_server.py:6: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = &lt;Response [500 Internal Server Error]&gt;
+
+    def raise_for_status(self) -&gt; Response:
+        """
+        Raise the `HTTPStatusError` if one occurred.
+        """
+        request = self._request
+        if request is None:
+            raise RuntimeError(
+                "Cannot call `raise_for_status` as the request "
+                "instance has not been set on this response."
+            )
+    
+        if self.is_success:
+            return self
+    
+        if self.has_redirect_location:
+            message = (
+                "{error_type} '{0.status_code} {0.reason_phrase}' for url '{0.url}'\n"
+                "Redirect location: '{0.headers[location]}'\n"
+                "For more information check: https://developer.mozilla.org/en-US/docs/Web/HTTP/Status/{0.status_code}"
+            )
+        else:
+            message = (
+                "{error_type} '{0.status_code} {0.reason_phrase}' for url '{0.url}'\n"
+                "For more information check: https://developer.mozilla.org/en-US/docs/Web/HTTP/Status/{0.status_code}"
+            )
+    
+        status_class = self.status_code // 100
+        error_types = {
+            1: "Informational response",
+            3: "Redirect response",
+            4: "Client error",
+            5: "Server error",
+        }
+        error_type = error_types.get(status_class, "Invalid status code")
+        message = message.format(self, error_type=error_type)
+&gt;       raise HTTPStatusError(message, request=request, response=self)
+E       httpx.HTTPStatusError: Server error '500 Internal Server Error' for url 'http://127.0.0.1:45567/500'
+E       For more information check: https://developer.mozilla.org/en-US/docs/Web/HTTP/Status/500
+
+../venv-rec/lib/python3.13/site-packages/httpx/_models.py:829: HTTPStatusError</failure></testcase><testcase classname="t.test_nur_server" name="test_serverfehler_im_setup" time="0.006"><error message="failed on setup with &quot;httpx.HTTPStatusError: Server error '503 Service Unavailable' for url 'http://127.0.0.1:45567/503'&#10;For more information check: https://developer.mozilla.org/en-US/docs/Web/HTTP/Status/503&quot;">quelle = 'http://127.0.0.1:45567'
+
+    @pytest.fixture
+    def datensatz(quelle):
+&gt;       return httpx.get(f"{quelle}/503", trust_env=False, timeout=5).raise_for_status()
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+t/test_nur_server.py:11: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = &lt;Response [503 Service Unavailable]&gt;
+
+    def raise_for_status(self) -&gt; Response:
+        """
+        Raise the `HTTPStatusError` if one occurred.
+        """
+        request = self._request
+        if request is None:
+            raise RuntimeError(
+                "Cannot call `raise_for_status` as the request "
+                "instance has not been set on this response."
+            )
+    
+        if self.is_success:
+            return self
+    
+        if self.has_redirect_location:
+            message = (
+                "{error_type} '{0.status_code} {0.reason_phrase}' for url '{0.url}'\n"
+                "Redirect location: '{0.headers[location]}'\n"
+                "For more information check: https://developer.mozilla.org/en-US/docs/Web/HTTP/Status/{0.status_code}"
+            )
+        else:
+            message = (
+                "{error_type} '{0.status_code} {0.reason_phrase}' for url '{0.url}'\n"
+                "For more information check: https://developer.mozilla.org/en-US/docs/Web/HTTP/Status/{0.status_code}"
+            )
+    
+        status_class = self.status_code // 100
+        error_types = {
+            1: "Informational response",
+            3: "Redirect response",
+            4: "Client error",
+            5: "Server error",
+        }
+        error_type = error_types.get(status_class, "Invalid status code")
+        message = message.format(self, error_type=error_type)
+&gt;       raise HTTPStatusError(message, request=request, response=self)
+E       httpx.HTTPStatusError: Server error '503 Service Unavailable' for url 'http://127.0.0.1:45567/503'
+E       For more information check: https://developer.mozilla.org/en-US/docs/Web/HTTP/Status/503
+
+../venv-rec/lib/python3.13/site-packages/httpx/_models.py:829: HTTPStatusError</error></testcase><testcase classname="t.test_nur_server" name="test_gruen" time="0.506" /></testsuite></testsuites>

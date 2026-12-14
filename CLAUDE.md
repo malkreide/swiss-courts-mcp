@@ -124,6 +124,14 @@ vier Läufe sagt, wie lange der Aussetzer dauerte, nur dass keiner einen Tag
 hielt. Steht künftig oft «im zweiten Versuch» im Issue, ist die Pause die
 Stellschraube.
 
+**Ein 5xx hat geantwortet, aber nicht gültig.** Am 13.12.2026 (#99) griff die
+Wiederholung nicht: Zenodo hatte mit `500 INTERNAL SERVER ERROR` geantwortet,
+also kein Transportfehler — und am Folgetag lieferte derselbe Aufruf wieder den
+gewohnten Redirect. Seither zählt ein HTTP-5xx für die Wiederholung wie ein
+Transportfehler und steht im Grund getrennt als «Serverfehler». Ein 4xx zählt
+ausdrücklich nicht — siehe «Ein 4xx ist kein Nein» weiter unten: Er ist eine
+Antwort auf genau diese Anfrage und kommt zehn Minuten später gleich zurück.
+
 **Ein 4xx ist kein Nein.** Am 29.8.2026 antwortete `past-publications` in
 `swiss-procurement-mcp` auf jede Publikation mit Losen mit HTTP 400. Daraus war
 geschlossen worden, die Quelle verweigere diese Auskunft; der Befund stand
@@ -434,6 +442,6 @@ Beide Blöcke sind erzwungen: `check_gate_docs.py` hält sie gegen `ci.yml` und
 ist, macht die Doku rot, bis es hier steht. Das Übrige steht in README und
 CONTRIBUTING.
 
-Ein roter geplanter Lauf aus reinen Transportfehlern ist seit #96 schon der
-zweite Versuch; der Grund nennt dann beide. Warum, steht unter «Wenn etwas rot
+Ein roter geplanter Lauf aus reinen Transportfehlern (seit #99 auch HTTP-5xx)
+ist seit #96 schon der zweite Versuch; der Grund nennt dann beide. Warum, steht unter «Wenn etwas rot
 ist».

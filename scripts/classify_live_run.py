@@ -64,10 +64,27 @@ Vertrag ist.
 
 `wiederholen` sagt deshalb dem Workflow, ob er die Suite nach einer Pause ein
 zweites Mal fahren soll. Wahr ist es nur, wenn JEDER Fehlschlag und jeder
-Fehler ein Transportfehler ist. Ein gemischter Lauf wird nicht wiederholt:
+Fehler ein Ausfall der Quelle ist: ein Transportfehler oder ein HTTP-5xx
+(dazu der naechste Abschnitt). Ein gemischter Lauf wird nicht wiederholt:
 Sein inhaltlicher Rest ist genau das, wofuer es die Suite gibt, und er geht
 sofort raus. Faellt auch der zweite Versuch, wird er eingeordnet wie bisher —
 ein Ausfall, der die Pause ueberdauert, bleibt laut.
+
+EIN 5XX IST EIN AUSFALL, EIN 4XX NICHT
+-------------------------------------
+Am 13.12.2026 (#99) antwortete Zenodo auf `/api/records/7793043/versions/latest`
+mit `500 INTERNAL SERVER ERROR`; am Folgetag lieferte derselbe Aufruf wieder
+den gewohnten Redirect. Kein Transportfehler — die Quelle hatte geantwortet —,
+aber auch kein Vertrag, der sich geaendert hatte: Ein 5xx meldet eine Stoerung
+auf ihrer Seite. Er zaehlt deshalb fuer `wiederholen` wie ein Transportfehler
+und steht im Grund getrennt davon als «Serverfehler».
+
+Ein 4xx zaehlt nicht. Er ist eine Antwort auf genau diese Anfrage — ein
+fehlender Parameter, ein verschobener Pfad — und wiederholt sich zehn Minuten
+spaeter genauso; ihn zu wiederholen hiesse, einem geaenderten Vertrag eine
+Pause zu goennen. Und auch ein 5xx kann deterministisch sein, etwa wenn die
+Quelle an einer bestimmten Anfrage verlaesslich scheitert: Dann faellt er im
+zweiten Versuch wieder und geht raus wie jeder andere Befund.
 
 Mit `--vorlauf` bekommt der Grund des zweiten Versuchs den des ersten
 angehaengt. Sonst saehe ein gruener zweiter Versuch aus wie ein gewoehnlicher
@@ -100,7 +117,8 @@ UNKNOWN = "unknown"
 # Ausnahmen, bei denen die Quelle nicht oder nicht rechtzeitig geantwortet hat.
 # Bewusst eng: `RemoteProtocolError` oder `ReadError` heissen, dass eine
 # Verbindung stand und etwas zurueckkam — darueber laesst sich nicht sagen, die
-# Quelle habe geschwiegen. Ein HTTP-Status ist ohnehin eine Antwort. Und nur,
+# Quelle habe geschwiegen. Ein HTTP-Status ist ohnehin eine Antwort; die 5xx
+# darunter zaehlen gesondert als Serverfehler (siehe unten). Und nur,
 # was aufgezeichnet ist: `WriteTimeout` oder `PoolTimeout` gehoerten dem Sinn
 # nach dazu, sind aber nie beobachtet worden; ein Eintrag ohne Aufzeichnung
 # liesse sich entfernen, ohne dass ein Test es merkt.
@@ -112,6 +130,16 @@ TRANSPORTFEHLER = frozenset({"httpx.ConnectError", "httpx.ConnectTimeout", "http
 # tests/fixtures/junit/gemischt.xml.
 _AUSNAHMETYP = re.compile(r'^(?:failed on \w+ with ")?([A-Za-z_][\w.]*)')
 
+# `raise_for_status()` schreibt den Status als erste Zahl in Hochkommata:
+# `httpx.HTTPStatusError: Server error '500 Internal Server Error' for url ...`.
+# Gelesen wird die Zahl, nicht das Wort davor — `Server error` und `Client
+# error` sind httpx-Prosa, der Status ist der Vertrag. Aufgezeichnet als
+# Fehlschlag und als Setup-Fehler, siehe tests/fixtures/junit/nur_server.xml.
+_HTTP_STATUS = re.compile(r'^(?:failed on \w+ with ")?httpx\.HTTPStatusError: [^\']*\'(\d{3}) ')
+
+TRANSPORT = "Transportfehler"
+SERVER = "Serverfehler"
+
 
 def _ausnahmetyp(element: ET.Element) -> str:
     treffer = _AUSNAHMETYP.match(element.get("message") or "")
@@ -122,29 +150,58 @@ def _testsuites(root: ET.Element) -> list[ET.Element]:
     return [root] if root.tag == "testsuite" else list(root.iter("testsuite"))
 
 
-def _befunde(suites: list[ET.Element]) -> tuple[list[ET.Element], Counter[str]]:
-    """Alle <failure>/<error> und, davon, die Transportfehler nach Art gezaehlt."""
+def _ausfall(element: ET.Element) -> tuple[str, str] | None:
+    """(Klasse, Bezeichnung), wenn der Befund auf einen Ausfall der Quelle geht."""
+    typ = _ausnahmetyp(element)
+    if typ in TRANSPORTFEHLER:
+        return TRANSPORT, typ
+    status = _HTTP_STATUS.match(element.get("message") or "")
+    if status and status.group(1).startswith("5"):
+        return SERVER, f"HTTP {status.group(1)}"
+    return None
+
+
+def _befunde(suites: list[ET.Element]) -> tuple[list[ET.Element], dict[str, Counter[str]]]:
+    """Alle <failure>/<error> und, davon, die Ausfaelle je Klasse nach Art gezaehlt."""
     befunde = [el for s in suites for el in s.iter() if el.tag in ("failure", "error")]
-    arten = Counter(t for t in map(_ausnahmetyp, befunde) if t in TRANSPORTFEHLER)
-    return befunde, arten
+    ausfaelle: dict[str, Counter[str]] = {TRANSPORT: Counter(), SERVER: Counter()}
+    for treffer in filter(None, map(_ausfall, befunde)):
+        ausfaelle[treffer[0]][treffer[1]] += 1
+    return befunde, ausfaelle
 
 
-def _transport_anteil(suites: list[ET.Element]) -> str:
-    """Zusatz zum Grund: wie viele Fehlschlaege die Quelle gar nicht erreicht haben."""
-    befunde, arten = _befunde(suites)
-    n = sum(arten.values())
+def _ausfall_anteil(suites: list[ET.Element]) -> str:
+    """Zusatz zum Grund: wie viele Fehlschlaege auf einen Ausfall der Quelle gehen."""
+    befunde, ausfaelle = _befunde(suites)
+    teile = {
+        klasse: (sum(arten.values()), ", ".join(f"{k} x{v}" for k, v in sorted(arten.items())))
+        for klasse, arten in ausfaelle.items()
+        if arten
+    }
+    n = sum(zahl for zahl, _ in teile.values())
     if not n:
         return ""
-    liste = ", ".join(f"{k} x{v}" for k, v in sorted(arten.items()))
-    if n == len(befunde):
+    if n < len(befunde):
+        was = " und ".join(f"{zahl} durch {k} ({liste})" for k, (zahl, liste) in teile.items())
         return (
-            f" — alle {n} durch Transportfehler ({liste}): Die Quelle hat nicht "
-            "geantwortet. Ein geaenderter Vertrag ist damit weder belegt noch "
-            "ausgeschlossen"
+            f" — davon {was}; die uebrigen {len(befunde) - n} sind inhaltlich und zuerst anzusehen"
         )
+    if len(teile) == 1:
+        ((klasse, (_, liste)),) = teile.items()
+        was = f"alle {n} durch {klasse} ({liste})"
+    else:
+        was = f"alle {n}: " + " und ".join(
+            f"{zahl} durch {k} ({liste})" for k, (zahl, liste) in teile.items()
+        )
+    deutung = {
+        frozenset({TRANSPORT}): "Die Quelle hat nicht geantwortet",
+        frozenset({SERVER}): "Die Quelle hat geantwortet, aber mit einer Stoerung auf ihrer Seite",
+        frozenset({TRANSPORT, SERVER}): (
+            "Die Quelle hat nicht oder nur mit einer Stoerung auf ihrer Seite geantwortet"
+        ),
+    }[frozenset(teile)]
     return (
-        f" — davon {n} durch Transportfehler ({liste}); die uebrigen "
-        f"{len(befunde) - n} sind inhaltlich und zuerst anzusehen"
+        f" — {was}: {deutung}. Ein geaenderter Vertrag ist damit weder belegt noch ausgeschlossen"
     )
 
 
@@ -179,7 +236,7 @@ def classify(report: Path, pytest_exit: int | None = None) -> tuple[str, str]:
         return (
             FINDING,
             f"{failures} Fehlschlag/Fehlschlaege und {errors} Fehler von {tests} Test(s)"
-            + _transport_anteil(suites),
+            + _ausfall_anteil(suites),
         )
     if tests == 0:
         return (
@@ -197,7 +254,10 @@ def classify(report: Path, pytest_exit: int | None = None) -> tuple[str, str]:
 
 
 def wiederholen(report: Path) -> bool:
-    """Ist der Lauf ausschliesslich an Transportfehlern gescheitert?
+    """Ist der Lauf ausschliesslich an Ausfaellen der Quelle gescheitert?
+
+    Ausfall heisst: Transportfehler oder HTTP-5xx. Ein 4xx ist eine Antwort
+    und zaehlt nicht.
 
     Nur dann lohnt ein zweiter Versuch. Ein unlesbarer oder fehlender Report
     ist `unknown` und kein Ausfall der Quelle — dort wird nichts wiederholt,
@@ -207,8 +267,8 @@ def wiederholen(report: Path) -> bool:
         suites = _testsuites(ET.parse(report).getroot())
     except (ET.ParseError, OSError):
         return False
-    befunde, arten = _befunde(suites)
-    return bool(befunde) and sum(arten.values()) == len(befunde)
+    befunde, ausfaelle = _befunde(suites)
+    return bool(befunde) and sum(sum(a.values()) for a in ausfaelle.values()) == len(befunde)
 
 
 def main(argv: list[str] | None = None) -> int:

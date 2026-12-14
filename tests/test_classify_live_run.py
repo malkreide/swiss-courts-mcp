@@ -130,7 +130,9 @@ class AufgezeichneteReportsTest(unittest.TestCase):
     Die Dateien in `tests/fixtures/junit/` sind am 16.08.2026 mit pytest 9.1.1
     aufgezeichnet — je eine Form, die die Einordnung unterscheidet;
     `nur_transport.xml` und `gemischt.xml` am 04.10.2026, ebenfalls mit pytest
-    9.1.1. Herkunft und SHA-256 stehen in `tests/fixtures/PROVENANCE.md`.
+    9.1.1; `nur_server.xml`, `server_und_client.xml` und `ausfall_gemischt.xml`
+    am 14.12.2026 mit pytest 9.2.0. Herkunft und SHA-256 stehen in
+    `tests/fixtures/PROVENANCE.md`.
     """
 
     def _classify(self, name: str) -> tuple[str, str]:
@@ -167,6 +169,7 @@ class AufgezeichneteReportsTest(unittest.TestCase):
             with self.subTest(name=name):
                 _, reason = self._classify(name)
                 self.assertNotIn("Transportfehler", reason)
+                self.assertNotIn("Serverfehler", reason)
 
     def test_reiner_ausfall_bleibt_finding_und_sagt_es(self):
         """Die Form vom 2.10.2026: die echte Live-Suite, die Quelle unerreichbar.
@@ -194,6 +197,38 @@ class AufgezeichneteReportsTest(unittest.TestCase):
         self.assertIn("die uebrigen 1 sind inhaltlich", reason)
         self.assertNotIn("nicht geantwortet", reason)
 
+    def test_reiner_serverfehler_bleibt_finding_und_sagt_es(self):
+        """Die Form vom 13.12.2026 (#99): Zenodo antwortet mit HTTP 500.
+
+        Gezaehlt wird auch der 503 aus der Fixture (`failed on setup with
+        "httpx.HTTPStatusError: ..."`). Der Zustand bleibt `finding`; nur sagt
+        der Grund jetzt, dass die Quelle geantwortet hat — mit einer Stoerung.
+        """
+        state, reason = self._classify("nur_server.xml")
+        self.assertEqual(state, clr.FINDING)
+        self.assertIn("alle 2 durch Serverfehler (HTTP 500 x1, HTTP 503 x1)", reason)
+        self.assertIn("Stoerung auf ihrer Seite", reason)
+        self.assertNotIn("nicht geantwortet", reason)
+        self.assertNotIn("Transportfehler", reason)
+
+    def test_clientfehler_ist_inhaltlich(self):
+        """Ein 4xx ist eine Antwort auf genau diese Anfrage, kein Ausfall."""
+        state, reason = self._classify("server_und_client.xml")
+        self.assertEqual(state, clr.FINDING)
+        self.assertIn("davon 1 durch Serverfehler (HTTP 500 x1)", reason)
+        self.assertIn("die uebrigen 1 sind inhaltlich", reason)
+        self.assertNotIn("HTTP 404", reason)
+
+    def test_transport_und_serverfehler_zusammen(self):
+        state, reason = self._classify("ausfall_gemischt.xml")
+        self.assertEqual(state, clr.FINDING)
+        self.assertIn(
+            "alle 2: 1 durch Transportfehler (httpx.ConnectError x1) "
+            "und 1 durch Serverfehler (HTTP 502 x1)",
+            reason,
+        )
+        self.assertIn("nicht oder nur mit einer Stoerung", reason)
+
     def test_jede_aufzeichnung_steht_in_der_provenance(self):
         """Sonst waechst der Ordner und der Nachweis bleibt zurueck."""
         text = (JUNIT.parent / "PROVENANCE.md").read_text(encoding="utf-8")
@@ -210,6 +245,9 @@ class AufgezeichneteReportsTest(unittest.TestCase):
             "null_tests.xml",
             "nur_transport.xml",
             "gemischt.xml",
+            "nur_server.xml",
+            "server_und_client.xml",
+            "ausfall_gemischt.xml",
         }
         vorhanden = {p.name for p in JUNIT.iterdir()}
         self.assertEqual(vorhanden, gefahren)
@@ -225,6 +263,36 @@ class WiederholenTest(unittest.TestCase):
     def test_reiner_ausfall_wird_wiederholt(self):
         """Die Form vom 2.10.2026: die echte Live-Suite, die Quelle unerreichbar."""
         self.assertTrue(clr.wiederholen(JUNIT / "nur_transport.xml"))
+
+    def test_reiner_serverfehler_wird_wiederholt(self):
+        """Die Form vom 13.12.2026 (#99): HTTP 500, am Folgetag wieder gewohnt."""
+        self.assertTrue(clr.wiederholen(JUNIT / "nur_server.xml"))
+
+    def test_transport_und_serverfehler_zusammen_werden_wiederholt(self):
+        self.assertTrue(clr.wiederholen(JUNIT / "ausfall_gemischt.xml"))
+
+    def test_clientfehler_verhindert_die_wiederholung(self):
+        """Ein 4xx kommt nach zehn Minuten genauso zurueck — er geht sofort raus."""
+        self.assertFalse(clr.wiederholen(JUNIT / "server_und_client.xml"))
+
+    def test_zenodos_schreibweise_vom_13_12(self):
+        """Die Meldung woertlich aus dem Log von Lauf 49149683029.
+
+        Zenodo schreibt den Status in Grossbuchstaben; gelesen wird die Zahl,
+        nicht die Prosa. Handgeschrieben, weil der Lauf kein JUnit-Artefakt
+        hochlaedt — die Form selbst belegt `nur_server.xml`.
+        """
+        meldung = (
+            "httpx.HTTPStatusError: Server error '500 INTERNAL SERVER ERROR' for url "
+            "'https://zenodo.org/api/records/7793043/versions/latest'"
+        )
+        xml = (
+            '<testsuite tests="4" failures="1" errors="0" skipped="0">'
+            '<testcase name="test_live_zenodo_latest_version">'
+            f'<failure message="{meldung}"/></testcase></testsuite>'
+        )
+        with tempfile.TemporaryDirectory() as tmp:
+            self.assertTrue(clr.wiederholen(write(Path(tmp), xml)))
 
     def test_gemischter_lauf_wird_nicht_wiederholt(self):
         """Der inhaltliche Rest darf nicht zehn Minuten hinter drei Timeouts warten."""

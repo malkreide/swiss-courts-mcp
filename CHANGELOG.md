@@ -9,6 +9,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Geändert
 
+- **Live-Lauf wiederholt sich auch nach einem reinen HTTP-5xx.** Ein
+  Serverfehler der Quelle zählt für die Wiederholung jetzt wie ein
+  Transportfehler: Scheitert die Live-Suite ausschliesslich an Transportfehlern
+  und HTTP-5xx, fährt `live.yml` sie nach zehn Minuten ein zweites Mal. Im
+  Grund stehen die 5xx getrennt als «Serverfehler (HTTP 500 x1)» — die Quelle
+  hat geantwortet, nur mit einer Störung. Ein 4xx zählt nicht: Er ist eine
+  Antwort auf genau diese Anfrage und käme zehn Minuten später gleich zurück.
+  Gelesen wird die Statuszahl aus der `HTTPStatusError`-Meldung, nicht die
+  httpx-Prosa davor. Anlass: Am 13.12.2026 (#99) antwortete Zenodo auf
+  `versions/latest` mit `500 INTERNAL SERVER ERROR`, am Folgetag wieder wie
+  gewohnt; die Wiederholung aus #96 griff nicht, weil ein 5xx kein
+  Transportfehler ist. Drei neue Aufzeichnungen (`nur_server.xml`,
+  `server_und_client.xml`, `ausfall_gemischt.xml`).
 - **Live-Lauf wiederholt sich einmal nach einem reinen Transportausfall.**
   Scheitert die geplante Live-Suite ausschliesslich an Transportfehlern,
   fährt `live.yml` sie nach zehn Minuten Pause ein zweites Mal; erst dieser

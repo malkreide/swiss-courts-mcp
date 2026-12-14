@@ -58,11 +58,14 @@ jobs:
       # Vier rote Laeufe vom 19.9. bis 23.10.2026 (#81, #91, #93, #95) gingen
       # allein auf Transportfehler, und jedes Mal war der naechste Lauf von
       # selbst gruen. Ein Issue, das sich immer selbst schliesst, liest
-      # irgendwann niemand mehr. Deshalb: Ist JEDER Fehlschlag ein
-      # Transportfehler, wird die Suite nach einer Pause einmal wiederholt.
-      # Ein gemischter oder inhaltlicher Fehlschlag geht ohne Umweg weiter;
-      # die Entscheidung trifft das Skript, nicht dieser Block.
-      - name: Nur Transportfehler?
+      # irgendwann niemand mehr. Deshalb: Ist JEDER Fehlschlag ein Ausfall der
+      # Quelle, wird die Suite nach einer Pause einmal wiederholt. Ausfall
+      # heisst Transportfehler oder HTTP-5xx — seit Zenodo am 13.12.2026 (#99)
+      # mit einem 500 antwortete und am Folgetag wieder wie gewohnt. Ein 4xx
+      # ist eine Antwort und zaehlt nicht. Ein gemischter oder inhaltlicher
+      # Fehlschlag geht ohne Umweg weiter; die Entscheidung trifft das Skript,
+      # nicht dieser Block.
+      - name: Nur Ausfall der Quelle?
         id: erster
         run: python scripts/classify_live_run.py live-report.xml
 
@@ -70,14 +73,14 @@ jobs:
       # dauerten, gibt keiner der vier Laeufe her, nur dass sie keinen Tag
       # hielten. Was die Pause ueberdauert, ist im zweiten Versuch wieder ein
       # Befund — ein laengerer Ausfall bleibt laut.
-      - name: Wiederholung nach reinem Transportausfall
+      - name: Wiederholung nach reinem Ausfall der Quelle
         id: zweiter
         if: steps.erster.outputs.wiederholen == 'true'
         continue-on-error: true
         env:
           ERSTER_GRUND: ${{ steps.erster.outputs.reason }}
         run: |
-          echo "::warning::Erster Versuch nur an Transportfehlern gescheitert, Wiederholung in 10 Minuten: $ERSTER_GRUND"
+          echo "::warning::Erster Versuch nur an einem Ausfall der Quelle gescheitert, Wiederholung in 10 Minuten: $ERSTER_GRUND"
           mv live-report.xml live-report-1.xml
           mv live-output.txt live-output-1.txt
           sleep 600
